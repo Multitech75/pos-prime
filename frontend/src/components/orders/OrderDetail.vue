@@ -22,15 +22,15 @@ function sanitizeHtml(html: string | null | undefined): string {
 
 const emit = defineEmits<{
   print: [name: string]
-  return: [name: string]
+  // return: [name: string]
 }>()
 
 const { formatCurrency } = useCurrency()
 const showEmailDialog = ref(false)
 
-function canReturn() {
-  return props.order && props.order.docstatus === 1 && !props.order.is_return
-}
+// function canReturn() {
+//   return props.order && props.order.docstatus === 1 && !props.order.is_return
+// }
 </script>
 
 <template>
@@ -68,14 +68,14 @@ function canReturn() {
               <Mail :size="12" />
               {{ __('Email') }}
             </button>
-            <button
+            <!-- <button
               v-if="canReturn()"
               @click="emit('return', order.name)"
               class="px-3 py-1.5 text-xs font-medium bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 rounded-md hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors flex items-center gap-1"
             >
               <RotateCcw :size="12" />
               {{ __('Return') }}
-            </button>
+            </button> -->
           </div>
         </div>
         <div class="mt-2 text-sm text-gray-600 dark:text-gray-400">

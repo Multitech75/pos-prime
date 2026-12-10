@@ -15,13 +15,19 @@ def get_opening_data():
     validate_pos_access()
     user = frappe.session.user
 
-    # Check for existing open entry
-    existing = frappe.db.get_value(
+    # Check for existing open entry. Skip shifts that already have a submitted
+    # closing entry still being consolidated in the background (opening stays
+    # "Open" until that finishes) so the cashier isn't put back into them.
+    existing = None
+    for entry in frappe.get_all(
         "POS Opening Entry",
-        {"user": user, "status": "Open", "docstatus": 1},
-        ["name", "pos_profile", "company"],
-        as_dict=True,
-    )
+        filters={"user": user, "status": "Open", "docstatus": 1},
+        fields=["name", "pos_profile", "company"],
+        order_by="period_start_date desc",
+    ):
+        if not _get_existing_closing(entry.name):
+            existing = entry
+            break
 
     # Get available POS Profiles
     profiles = frappe.get_list(
@@ -284,18 +290,21 @@ def close_shift(opening_entry, closing_amounts=None):
     if not frappe.db.exists("POS Opening Entry", opening_entry):
         frappe.throw(_("Opening entry {0} does not exist").format(opening_entry))
 
+    # Lock the opening entry so two concurrent close requests can't both pass
+    # the checks below and create duplicate closing entries.
+    frappe.db.get_value("POS Opening Entry", opening_entry, "name", for_update=True)
     opening = frappe.get_doc("POS Opening Entry", opening_entry)
 
-    # If opening entry is already closed, check if a closing entry exists
-    # (handles retries after partial failures like scheduler being inactive)
+    # Never close the same shift twice. A submitted closing entry may still be
+    # "Queued" (consolidation runs in the background) or "Failed", in which
+    # case the opening entry stays "Open" until consolidation finishes.
+    # Creating a second closing then re-consolidates the same POS invoices
+    # into another Sales Invoice, double-deducting stock and income.
+    existing_closing = _get_existing_closing(opening_entry)
+    if existing_closing:
+        return {"name": existing_closing, "status": "Closed"}
+
     if opening.status != "Open" or opening.docstatus != 1:
-        existing_closing = frappe.db.get_value(
-            "POS Closing Entry",
-            {"pos_opening_entry": opening_entry, "docstatus": 1},
-            "name",
-        )
-        if existing_closing:
-            return {"name": existing_closing, "status": "Closed"}
         frappe.throw(_("Opening entry {0} is not open or not submitted").format(opening_entry))
 
     # Use ERPNext's built-in function to build the closing entry
@@ -331,3 +340,13 @@ def close_shift(opening_entry, closing_amounts=None):
         raise
 
     return {"name": closing.name, "status": "Closed"}
+
+
+def _get_existing_closing(opening_entry):
+    """Return a submitted POS Closing Entry for this opening entry, if any
+    (whatever its status: Submitted, Queued or Failed)."""
+    return frappe.db.get_value(
+        "POS Closing Entry",
+        {"pos_opening_entry": opening_entry, "docstatus": 1},
+        "name",
+    )
